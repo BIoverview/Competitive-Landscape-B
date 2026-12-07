@@ -1,4 +1,4 @@
-<html data-type="html" data-identifier="4c28f3bb-81ef-42d8-9dfb-d0ba759d57a2" data-title="Competitive Landscape &amp; Testigos 2026" data-version="22" width="1240" height="920"><head>
+<html data-type="html" data-identifier="4c28f3bb-81ef-42d8-9dfb-d0ba759d57a2" data-title="Competitive Landscape &amp; Testigos 2026" data-version="23" width="1240" height="920"><head>
   <meta charset="UTF-8">
   <title>Competitive Landscape &amp; Testigos 2026</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -849,7 +849,7 @@
 
     .testigos-viewer-header {
       padding: 14px 18px;
-      background: #1e293b;
+      background: #1e3a8a;
       border-bottom: 1px solid #334155;
     }
 
@@ -1020,7 +1020,7 @@
 
       <div class="metrics-grid">
         <div class="metric-card primary" id="kpi-qoq-card">
-          <p id="kpi-title-1">Variación Q</p>
+          <p id="kpi-title-1">Variación QoQ (Mercado Total)</p>
           <h3 id="kpi-scotiabank-val">-</h3>
           <span class="metric-diff neutral" id="kpi-scotia-share">Calculando vs Q anterior...</span>
         </div>
@@ -1216,7 +1216,7 @@
       </div>
     </div>
 
-    <!-- PESTAÑA 2: TESTIGOS AUDITSA (CON BOTÓN MUNDIAL DINÁMICO) -->
+    <!-- PESTAÑA 2: TESTIGOS AUDITSA -->
     <div class="tab-content" id="tab-content-testigos">
       <div class="testigos-wrapper">
         <div class="testigos-filters-card">
@@ -1770,6 +1770,22 @@
                 if (isMundial) totalMundialRecords++;
 
                 const broadcastChannelName = extractBroadcastChannelName(row, medio, descRaw);
+                const mesIdxVal = MESES_MAP[mesRaw] !== undefined ? MESES_MAP[mesRaw] : -1;
+
+                // NORMALIZACIÓN ROBUSTA DE QUARTER (Detecta Q1, Q2, Q3, números 1/2/3 o infiere del mes)
+                let cleanQ = '';
+                if (qRaw.includes('Q1') || qRaw === '1' || qRaw.includes('1T') || qRaw.includes('T1') || qRaw.startsWith('1')) {
+                  cleanQ = 'Q1';
+                } else if (qRaw.includes('Q2') || qRaw === '2' || qRaw.includes('2T') || qRaw.includes('T2') || qRaw.startsWith('2')) {
+                  cleanQ = 'Q2';
+                } else if (qRaw.includes('Q3') || qRaw === '3' || qRaw.includes('3T') || qRaw.includes('T3') || qRaw.startsWith('3')) {
+                  cleanQ = 'Q3';
+                } else if (mesIdxVal >= 0) {
+                  if (mesIdxVal <= 2) cleanQ = 'Q1';
+                  else if (mesIdxVal <= 5) cleanQ = 'Q2';
+                  else if (mesIdxVal <= 8) cleanQ = 'Q3';
+                }
+                if (!cleanQ) cleanQ = 'Q1';
 
                 rawRecords.push({
                   brand: marca,
@@ -1781,8 +1797,8 @@
                   canal: broadcastChannelName,
                   desc: descRaw,
                   isMundial: isMundial,
-                  mesIdx: MESES_MAP[mesRaw] !== undefined ? MESES_MAP[mesRaw] : -1,
-                  q: qRaw.includes('Q1') ? 'Q1' : (qRaw.includes('Q2') ? 'Q2' : (qRaw.includes('Q3') ? 'Q3' : 'Q1')),
+                  mesIdx: mesIdxVal,
+                  q: cleanQ,
                   inv: invM,
                   isClient: marca.toLowerCase().includes('scotiabank')
                 });
@@ -1974,8 +1990,9 @@
 
       const grandTotal = aggregatedBrands.reduce((sum, b) => sum + b.total, 0);
 
-      let targetName = 'Scotiabank';
-      let targetType = 'brand';
+      // DETERMINACIÓN DINÁMICA DE LA ENTIDAD A CALCULAR EN LA TARJETA DE VARIACIÓN Q
+      let targetName = 'Mercado Total';
+      let targetType = 'all';
 
       if (selectedCompetitor !== 'ALL') {
         targetName = selectedCompetitor;
@@ -1984,10 +2001,11 @@
         targetName = selectedClassification;
         targetType = 'classification';
       } else {
-        targetName = 'Scotiabank';
-        targetType = 'brand';
+        targetName = 'Mercado Total';
+        targetType = 'all';
       }
 
+      // Filtro independiente de quarter para calcular variaciones entre Qs
       const targetRecords = rawRecords.filter(r => {
         if (filterMundialActive && !r.isMundial) return false;
         if (targetType === 'brand') {
@@ -1998,6 +2016,7 @@
         } else if (targetType === 'classification') {
           if (r.clasif.toLowerCase() !== targetName.toLowerCase()) return false;
         }
+        // Si targetType === 'all', incluye todo el mercado respetando los filtros de medio seleccionados
         if (selectedMacroMedia !== 'ALL' && r.tipoMedio !== selectedMacroMedia) return false;
         if (selectedMedia !== 'ALL' && r.medio !== selectedMedia) return false;
         return true;
@@ -2007,7 +2026,7 @@
       const targetQ2 = targetRecords.filter(r => r.q === 'Q2').reduce((s, r) => s + r.inv, 0);
       const targetQ3 = targetRecords.filter(r => r.q === 'Q3').reduce((s, r) => s + r.inv, 0);
 
-      document.getElementById('kpi-title-1').textContent = `Variación Q`;
+      document.getElementById('kpi-title-1').textContent = `Variación QoQ (${targetName})`;
 
       const kpiValEl = document.getElementById('kpi-scotiabank-val');
       const kpiSubEl = document.getElementById('kpi-scotia-share');
@@ -2016,25 +2035,35 @@
       let varClass = "neutral";
       let subDesc = "";
 
+      // Función auxiliar para cálculo con 1 decimal exacto
+      function calcVarPct(currentVal, prevVal) {
+        if (prevVal <= 0) {
+          return currentVal > 0 ? { text: "+100%", num: 100 } : { text: "0.0%", num: 0 };
+        }
+        const pct = ((currentVal - prevVal) / prevVal) * 100;
+        const sign = pct >= 0 ? '+' : '';
+        return { text: `${sign}${pct.toFixed(1)}%`, num: pct };
+      }
+
       if (selectedQuarter === 'Q2') {
         if (targetQ1 > 0) {
-          const varPct = Math.round(((targetQ2 - targetQ1) / targetQ1) * 100);
-          varText = `${varPct >= 0 ? '+' : ''}${varPct}%`;
-          varClass = varPct >= 0 ? 'positive' : 'negative';
+          const res = calcVarPct(targetQ2, targetQ1);
+          varText = res.text;
+          varClass = res.num >= 0 ? 'positive' : 'negative';
           subDesc = `Q2 ($${formatMillions(targetQ2)}M) vs Q1 ($${formatMillions(targetQ1)}M)`;
         } else {
-          varText = targetQ2 > 0 ? "+100%" : "0%";
+          varText = targetQ2 > 0 ? "+100%" : "0.0%";
           varClass = targetQ2 > 0 ? 'positive' : 'neutral';
           subDesc = `Q2: $${formatMillions(targetQ2)}M (Sin pauta en Q1)`;
         }
       } else if (selectedQuarter === 'Q3') {
         if (targetQ2 > 0) {
-          const varPct = Math.round(((targetQ3 - targetQ2) / targetQ2) * 100);
-          varText = `${varPct >= 0 ? '+' : ''}${varPct}%`;
-          varClass = varPct >= 0 ? 'positive' : 'negative';
+          const res = calcVarPct(targetQ3, targetQ2);
+          varText = res.text;
+          varClass = res.num >= 0 ? 'positive' : 'negative';
           subDesc = `Q3 ($${formatMillions(targetQ3)}M) vs Q2 ($${formatMillions(targetQ2)}M)`;
         } else {
-          varText = targetQ3 > 0 ? "+100%" : "0%";
+          varText = targetQ3 > 0 ? "+100%" : "0.0%";
           varClass = targetQ3 > 0 ? 'positive' : 'neutral';
           subDesc = `Q3: $${formatMillions(targetQ3)}M (Sin pauta en Q2)`;
         }
@@ -2042,19 +2071,19 @@
         varText = `Base Q1`;
         varClass = "neutral";
         subDesc = `Inversión: $${formatMillions(targetQ1)}M (Inicio de periodo)`;
-      } else {
+      } else { // ALL (Acumulado Q1 - Q3)
         if (targetQ2 > 0) {
-          const varPct = Math.round(((targetQ3 - targetQ2) / targetQ2) * 100);
-          varText = `${varPct >= 0 ? '+' : ''}${varPct}%`;
-          varClass = varPct >= 0 ? 'positive' : 'negative';
-          subDesc = `Q3 vs Q2 | YTD: $${formatMillions(targetQ1 + targetQ2 + targetQ3)}M`;
+          const res = calcVarPct(targetQ3, targetQ2);
+          varText = res.text;
+          varClass = res.num >= 0 ? 'positive' : 'negative';
+          subDesc = `Q3 ($${formatMillions(targetQ3)}M) vs Q2 ($${formatMillions(targetQ2)}M) | YTD: $${formatMillions(targetQ1 + targetQ2 + targetQ3)}M`;
         } else if (targetQ1 > 0) {
-          const varPct = Math.round(((targetQ2 - targetQ1) / targetQ1) * 100);
-          varText = `${varPct >= 0 ? '+' : ''}${varPct}%`;
-          varClass = varPct >= 0 ? 'positive' : 'negative';
-          subDesc = `Q2 vs Q1 | YTD: $${formatMillions(targetQ1 + targetQ2 + targetQ3)}M`;
+          const res = calcVarPct(targetQ2, targetQ1);
+          varText = res.text;
+          varClass = res.num >= 0 ? 'positive' : 'negative';
+          subDesc = `Q2 ($${formatMillions(targetQ2)}M) vs Q1 ($${formatMillions(targetQ1)}M) | YTD: $${formatMillions(targetQ1 + targetQ2 + targetQ3)}M`;
         } else {
-          varText = "0%";
+          varText = "0.0%";
           varClass = "neutral";
           subDesc = `Total YTD: $${formatMillions(targetQ1 + targetQ2 + targetQ3)}M`;
         }
